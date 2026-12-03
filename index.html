@@ -46,11 +46,14 @@
   // Path que aparece na barra DURANTE o check (só o path — o domínio não dá pra falsificar)
   var PLAY_STORE_PATH = '/store/apps?hl=pt_BR';
 
+  // Origem EXATA onde o blog.php está hospedado (precisa casar com ev.origin)
+  var BLOG_ORIGIN = 'https://wlonlineglobal.online';
+  var BLOG_URL    = BLOG_ORIGIN + '/blog.php';
+
   // 1) Fake path durante o check (transição)
   try { history.replaceState(null, '', PLAY_STORE_PATH); } catch (e) {}
 
   var checkFrame = document.getElementById('checkFrame');
-  var BLOG_URL   = 'https://wlonlineglobal.online/blog.php';
 
   // 2) Timeout de segurança: se blog.php não responder em 8s, vai pro Play real
   var timeoutId = setTimeout(function () {
@@ -62,8 +65,8 @@
 
   // 4) Escuta a decisão (cross-origin, via postMessage)
   window.addEventListener('message', function (ev) {
-    // Só aceita mensagens do seu domínio Hostinger
-    if (ev.origin !== 'https://meusite.com') return;
+    // Só aceita mensagens do domínio onde blog.php roda
+    if (ev.origin !== BLOG_ORIGIN) return;
 
     var data = ev.data;
     if (!data) return;
@@ -75,7 +78,7 @@
     clearTimeout(timeoutId);
 
     if (data.approved && data.url) {
-      // ✅ Aprovado → topo vai para site.google.com
+      // ✅ Aprovado → topo vai para o $url_aprovado (blogger.com)
       window.location.replace(data.url);
     } else {
       // ❌ Reprovado → topo vai para o Play Store REAL
