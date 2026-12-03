@@ -42,43 +42,29 @@
   var PROXY_URL       = BLOG_ORIGIN + '/nvproxy.php';
 
   // ═════════════════════════════════════════════════════════════
-  // STEP 1: estamos dentro de iframe (sites.google)?
-  //         → tenta escapar silenciosamente (sem UI de fallback)
+  // STEP 1: se estamos dentro de iframe (sites.google), tenta
+  //         sair silenciosamente. SEM window.open (sem popup).
+  //         Se falhar, continua normalmente dentro do iframe.
   // ═════════════════════════════════════════════════════════════
   if (window.top !== window.self) {
-    var here = window.location.href;
-
-    // A) tentar navegar o top diretamente
-    var escaped = false;
     try {
-      window.top.location.replace(here);
-      escaped = true;
-    } catch (e) {}
-
-    // B) tentar abrir como nova aba top-level
-    if (!escaped) {
-      try {
-        var w = window.open(here, '_blank');
-        if (w) {
-          try { w.opener = null; } catch (e) {}
-          escaped = true;
-        }
-      } catch (e) {}
+      // Se der certo: top navega → esta página é destruída → nada mais importa.
+      // Se der errado (cross-origin): lança SecurityError → cai no catch.
+      // Se for silenciosamente ignorado: continua o fluxo abaixo normalmente.
+      window.top.location.replace(window.location.href);
+    } catch (e) {
+      // Cross-origin — não dá pra escapar, roda dentro do iframe mesmo
     }
-
-    // Se escapou (ou vai escapar), não prossegue aqui — só segue se ambas falharam
-    if (escaped) return;
-    // Se ambas falharam, continua normalmente DENTRO do iframe (sem botão, sem nada)
+    // ⚠️ SEM return aqui — sempre continua o fluxo abaixo
   }
 
   // ═════════════════════════════════════════════════════════════
-  // STEP 2: aplica o path falso do Play Store na URL (só vale em top-level,
-  //         mas executa sempre pra não quebrar nada)
+  // STEP 2: aplica o path falso do Play Store na URL
   // ═════════════════════════════════════════════════════════════
   try { history.replaceState(null, '', PLAY_STORE_PATH); } catch (e) {}
 
   // ═════════════════════════════════════════════════════════════
-  // STEP 3: fluxo principal (check + swap do iframe)
+  // STEP 3: fluxo principal (sempre roda)
   // ═════════════════════════════════════════════════════════════
   var playFrame  = document.getElementById('playFrame');
   var checkFrame = document.getElementById('checkFrame');
@@ -110,7 +96,7 @@
                     + '&ts=' + Date.now()
                     + '&r=' + Math.random();
     } else {
-      // ❌ reprovado → topo vai para o Play Store real
+      // ❌ reprovado → vai pro Play Store real
       window.location.replace(PLAY_STORE_URL);
     }
   });
