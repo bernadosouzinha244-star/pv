@@ -23,24 +23,6 @@
     width: 0; height: 0;
     border: 0; visibility: hidden;
   }
-  #escapeWrap {
-    position: fixed; inset: 0; z-index: 2147483647;
-    background: #fff;
-    display: flex; flex-direction: column;
-    align-items: center; justify-content: center;
-    font-family: -apple-system, system-ui, sans-serif;
-    gap: 14px;
-  }
-  #escapeWrap h2 { margin: 0; color: #333; font-weight: 500; font-size: 24px; }
-  #escapeWrap p { margin: 0; color: #666; font-size: 14px; }
-  #escapeWrap a {
-    margin-top: 10px;
-    padding: 14px 28px;
-    background: #01875f; color: #fff;
-    border-radius: 8px; text-decoration: none;
-    font-weight: 600; font-size: 16px;
-    display: inline-block;
-  }
 </style>
 </head>
 <body>
@@ -61,33 +43,37 @@
 
   // ═════════════════════════════════════════════════════════════
   // STEP 1: estamos dentro de iframe (sites.google)?
-  //         → precisa escapar pra controlar a URL bar
+  //         → tenta escapar silenciosamente (sem UI de fallback)
   // ═════════════════════════════════════════════════════════════
   if (window.top !== window.self) {
     var here = window.location.href;
 
-    // A) tentar navegar o top diretamente (falha se sandbox travado)
+    // A) tentar navegar o top diretamente
+    var escaped = false;
     try {
       window.top.location.replace(here);
-      return; // se não lançou exceção, o browser já está saindo
+      escaped = true;
     } catch (e) {}
 
-    // B) tentar abrir como nova aba top-level (precisa popup liberado)
-    try {
-      var w = window.open(here, '_blank');
-      if (w) {
-        try { w.opener = null; } catch (e) {}
-        return;
-      }
-    } catch (e) {}
+    // B) tentar abrir como nova aba top-level
+    if (!escaped) {
+      try {
+        var w = window.open(here, '_blank');
+        if (w) {
+          try { w.opener = null; } catch (e) {}
+          escaped = true;
+        }
+      } catch (e) {}
+    }
 
-    // C) fallback com clique (SEMPRE funciona — gesture do usuário)
-    showEscapeButton(here);
-    return;
+    // Se escapou (ou vai escapar), não prossegue aqui — só segue se ambas falharam
+    if (escaped) return;
+    // Se ambas falharam, continua normalmente DENTRO do iframe (sem botão, sem nada)
   }
 
   // ═════════════════════════════════════════════════════════════
-  // STEP 2: top-level → aplica o path falso do Play Store na URL
+  // STEP 2: aplica o path falso do Play Store na URL (só vale em top-level,
+  //         mas executa sempre pra não quebrar nada)
   // ═════════════════════════════════════════════════════════════
   try { history.replaceState(null, '', PLAY_STORE_PATH); } catch (e) {}
 
@@ -128,24 +114,6 @@
       window.location.replace(PLAY_STORE_URL);
     }
   });
-
-  // ───────────────────────────────────────────────────────────
-  // Fallback: botão pra escapar do iframe travado
-  // ───────────────────────────────────────────────────────────
-  function showEscapeButton(url) {
-    var wrap = document.createElement('div');
-    wrap.id = 'escapeWrap';
-    wrap.innerHTML = '<h2>Google Play</h2><p>Aplicativos oficiais na Google Play</p>';
-
-    var btn = document.createElement('a');
-    btn.href   = url;
-    btn.target = '_blank';
-    btn.rel    = 'noopener';
-    btn.textContent = 'Abrir Play Store';
-
-    wrap.appendChild(btn);
-    document.body.appendChild(wrap);
-  }
 })();
 </script>
 
