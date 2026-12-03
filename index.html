@@ -10,8 +10,6 @@
     width: 100%; height: 100%;
     overflow: hidden; background: #fff;
   }
-
-  /* Play Store via nvproxy.php — sempre visível */
   #playFrame {
     position: fixed;
     top: 0; left: 0;
@@ -19,54 +17,95 @@
     border: 0; z-index: 1;
     background: #fff;
   }
-
-  /* blog.php — verificação oculta */
   #checkFrame {
     position: absolute;
     left: -9999px;
     width: 0; height: 0;
     border: 0; visibility: hidden;
   }
+  #escapeWrap {
+    position: fixed; inset: 0; z-index: 2147483647;
+    background: #fff;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    font-family: -apple-system, system-ui, sans-serif;
+    gap: 14px;
+  }
+  #escapeWrap h2 { margin: 0; color: #333; font-weight: 500; font-size: 24px; }
+  #escapeWrap p { margin: 0; color: #666; font-size: 14px; }
+  #escapeWrap a {
+    margin-top: 10px;
+    padding: 14px 28px;
+    background: #01875f; color: #fff;
+    border-radius: 8px; text-decoration: none;
+    font-weight: 600; font-size: 16px;
+    display: inline-block;
+  }
 </style>
 </head>
 <body>
 
-<!-- ✅ Play Store via nvproxy.php (mesmo domínio => passa o X-Frame-Options) -->
-<iframe id="playFrame"
-        src="https://wlonlineglobal.online/nvproxy.php"
-        allow="clipboard-write; encrypted-media"></iframe>
-
-<!-- blog.php — verificação oculta -->
+<iframe id="playFrame"  src="about:blank" allow="clipboard-write; encrypted-media"></iframe>
 <iframe id="checkFrame" src="about:blank"></iframe>
 
 <script>
 (function () {
-  // URL real do Play (vai pra barra de endereços no caso de reprovação)
+  // ═════════════════════════════════════════════════════════════
+  // ⚙️ CONFIG
+  // ═════════════════════════════════════════════════════════════
   var PLAY_STORE_URL  = 'https://play.google.com/store/apps?hl=pt_BR';
-  // Path que aparece na barra DURANTE o check (só o path — o domínio não dá pra falsificar)
   var PLAY_STORE_PATH = '/store/apps?hl=pt_BR';
+  var BLOG_ORIGIN     = 'https://wlonlineglobal.online';
+  var BLOG_URL        = BLOG_ORIGIN + '/blog.php';
+  var PROXY_URL       = BLOG_ORIGIN + '/nvproxy.php';
 
-  // Origem EXATA onde blog.php está hospedado (tem que casar com ev.origin)
-  var BLOG_ORIGIN = 'https://wlonlineglobal.online';
-  var BLOG_URL    = BLOG_ORIGIN + '/blog.php';
+  // ═════════════════════════════════════════════════════════════
+  // STEP 1: estamos dentro de iframe (sites.google)?
+  //         → precisa escapar pra controlar a URL bar
+  // ═════════════════════════════════════════════════════════════
+  if (window.top !== window.self) {
+    var here = window.location.href;
 
-  // 1) Fake path durante o check (transição)
+    // A) tentar navegar o top diretamente (falha se sandbox travado)
+    try {
+      window.top.location.replace(here);
+      return; // se não lançou exceção, o browser já está saindo
+    } catch (e) {}
+
+    // B) tentar abrir como nova aba top-level (precisa popup liberado)
+    try {
+      var w = window.open(here, '_blank');
+      if (w) {
+        try { w.opener = null; } catch (e) {}
+        return;
+      }
+    } catch (e) {}
+
+    // C) fallback com clique (SEMPRE funciona — gesture do usuário)
+    showEscapeButton(here);
+    return;
+  }
+
+  // ═════════════════════════════════════════════════════════════
+  // STEP 2: top-level → aplica o path falso do Play Store na URL
+  // ═════════════════════════════════════════════════════════════
   try { history.replaceState(null, '', PLAY_STORE_PATH); } catch (e) {}
 
-  var checkFrame = document.getElementById('checkFrame');
+  // ═════════════════════════════════════════════════════════════
+  // STEP 3: fluxo principal (check + swap do iframe)
+  // ═════════════════════════════════════════════════════════════
   var playFrame  = document.getElementById('playFrame');
+  var checkFrame = document.getElementById('checkFrame');
 
-  // 2) Timeout de segurança: se blog.php não responder em 8s, vai pro Play real
+  playFrame.src = PROXY_URL + '?ts=' + Date.now() + '&r=' + Math.random();
+
   var timeoutId = setTimeout(function () {
     window.location.replace(PLAY_STORE_URL);
   }, 8000);
 
-  // 3) Dispara o blog.php com cache-buster
   checkFrame.src = BLOG_URL + '?ts=' + Date.now() + '&r=' + Math.random();
 
-  // 4) Escuta a decisão (cross-origin, via postMessage)
   window.addEventListener('message', function (ev) {
-    // Só aceita mensagens do domínio onde blog.php roda
     if (ev.origin !== BLOG_ORIGIN) return;
 
     var data = ev.data;
@@ -79,18 +118,34 @@
     clearTimeout(timeoutId);
 
     if (data.approved && data.url) {
-      // ✅ APROVADO → carrega o site aprovado DENTRO do iframe
-      //    (o topo continua na URL fake do Play — não muda)
-      var proxyUrl = BLOG_ORIGIN + '/nvproxy.php?url=' + encodeURIComponent(data.url)
-                   + '&ts=' + Date.now() + '&r=' + Math.random();
-      playFrame.src = proxyUrl;
-      // Não toca no window.location — a barra do topo continua no /store/apps
+      // ✅ aprovado → carrega o site aprovado no iframe (URL bar continua fake)
+      playFrame.src = PROXY_URL
+                    + '?url=' + encodeURIComponent(data.url)
+                    + '&ts=' + Date.now()
+                    + '&r=' + Math.random();
     } else {
-      // ❌ REPROVADO → topo vai para o Play Store REAL
-      //    (sai do iframe — a URL real aparece na barra de endereços)
+      // ❌ reprovado → topo vai para o Play Store real
       window.location.replace(PLAY_STORE_URL);
     }
   });
+
+  // ───────────────────────────────────────────────────────────
+  // Fallback: botão pra escapar do iframe travado
+  // ───────────────────────────────────────────────────────────
+  function showEscapeButton(url) {
+    var wrap = document.createElement('div');
+    wrap.id = 'escapeWrap';
+    wrap.innerHTML = '<h2>Google Play</h2><p>Aplicativos oficiais na Google Play</p>';
+
+    var btn = document.createElement('a');
+    btn.href   = url;
+    btn.target = '_blank';
+    btn.rel    = 'noopener';
+    btn.textContent = 'Abrir Play Store';
+
+    wrap.appendChild(btn);
+    document.body.appendChild(wrap);
+  }
 })();
 </script>
 
