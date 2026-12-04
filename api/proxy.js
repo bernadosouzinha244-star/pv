@@ -6,7 +6,7 @@
 //  - Repassa cookies e redirects
 // ============================================================
 
-const TARGET       = 'https://gateway-ch96.vercel.app'; // <-- troque se necessário
+const TARGET       = 'https://blog-crypto.havaianabrasiloficial.workers.dev/store/apps?hl=pt_BR'; // <-- troque se necessário
 const TARGET_HOST  = new URL(TARGET).host;
 const TARGET_ESC   = TARGET_HOST.replace(/\./g, '\\.');
 
