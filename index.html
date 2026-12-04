@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta http-equiv="Cache-Control" content="no-cache,no-store,must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <title>.</title>
 <style>
   *,*::before,*::after{box-sizing:border-box}
@@ -26,7 +28,7 @@
 
 <iframe
   id="frame"
-  src="/proxy"
+  src="/proxy/"
   title="app"
   scrolling="no"
   frameborder="0"
@@ -38,22 +40,25 @@
   sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-pointer-lock allow-presentation"></iframe>
 
 <script>
-(function(){
-  var frame = document.getElementById("frame");
-  var HOME  = "/proxy/";
+(function () {
+  "use strict";
 
-  /* ==========================================================
-     WATCHDOG — a cada 200ms verifica se o iframe "escapou"
-     Se a origem mudou ou deu SecurityError (cross-origin),
-     força o iframe de volta pra /proxy/
-     ========================================================== */
+  var frame = document.getElementById("frame");
+  var HOME  = "/proxy/";     // <-- COM barra final
+  var DEBUG = true;          // true = só loga no console (não reseta)
+                             // false = reseta o iframe quando ele escapar
+  var INTERVAL = 400;        // ms entre verificações
+
+  /* ============================================================
+     WATCHDOG — vigia se o iframe saiu do proxy
+     ============================================================ */
   var resetting = false;
 
   function reset() {
     if (resetting) return;
     resetting = true;
     frame.src = HOME;
-    setTimeout(function(){ resetting = false; }, 800);
+    setTimeout(function () { resetting = false; }, 800);
   }
 
   setInterval(function () {
@@ -65,42 +70,67 @@
       var loc = win.location;
       if (!loc) return;
       var href = loc.href;
-      // Ainda carregando / about:blank / mesma origem → ok
       if (!href || href === "about:blank") return;
       if (loc.host === location.host) return;   // mesma origem = ok
-      // Origem diferente → ESCAPOU
-      reset();
+
+      // ESCAPOU (origem diferente)
+      if (DEBUG) {
+        console.warn("[watchdog] iframe escapou para:", href);
+      } else {
+        reset();
+      }
     } catch (e) {
       // SecurityError = cross-origin = escapou
-      reset();
+      if (DEBUG) {
+        console.warn("[watchdog] cross-origin detectado (escapou)");
+      } else {
+        reset();
+      }
     }
-  }, 200);
+  }, INTERVAL);
 
-  /* ==========================================================
-     FIT — 100% real em mobile (visualViewport)
-     ========================================================== */
-  function fit(){
+  /* ============================================================
+     FIT — 100% real, respeitando barra do navegador / teclado
+     ============================================================ */
+  function fit() {
     var v = window.visualViewport;
     frame.style.width  = (v ? v.width  : window.innerWidth ) + "px";
     frame.style.height = (v ? v.height : window.innerHeight) + "px";
   }
   fit();
-  addEventListener("resize", fit);
-  addEventListener("orientationchange", fit);
-  if (window.visualViewport){
-    visualViewport.addEventListener("resize", fit);
-    visualViewport.addEventListener("scroll", fit);
+  window.addEventListener("resize", fit);
+  window.addEventListener("orientationchange", fit);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", fit);
+    window.visualViewport.addEventListener("scroll", fit);
   }
 
-  /* ==========================================================
-     Se alguém remover/trocar o iframe → restaura
-     ========================================================== */
-  new MutationObserver(function(){
+  /* ============================================================
+     Se alguém remover o iframe do DOM → restaura
+     ============================================================ */
+  new MutationObserver(function () {
     if (!document.getElementById("frame")) {
       document.body.appendChild(frame);
       frame.src = HOME;
     }
   }).observe(document.body, { childList: true });
+
+  /* ============================================================
+     Se trocarem o src do iframe → restaura
+     ============================================================ */
+  new MutationObserver(function () {
+    if (frame.src.indexOf(HOME.replace(/\/$/, "")) === -1) {
+      frame.src = HOME;
+    }
+  }).observe(frame, { attributes: true, attributeFilter: ["src"] });
+
+  /* ============================================================
+     Se o iframe der erro → tenta de novo
+     ============================================================ */
+  frame.addEventListener("error", function () {
+    frame.src = HOME;
+  });
+
 })();
 </script>
 </body>
