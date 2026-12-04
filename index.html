@@ -2,75 +2,42 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta http-equiv="Cache-Control" content="no-cache,no-store,must-revalidate">
-<meta http-equiv="Pragma" content="no-cache">
-<meta http-equiv="Expires" content="0">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>.</title>
 <style>
   *,*::before,*::after{box-sizing:border-box}
   html,body{
-    margin:0!important;padding:0!important;
-    width:100%!important;height:100%!important;
-    overflow:hidden!important;background:#000;
-    position:fixed;inset:0;overscroll-behavior:none;
+    margin:0;padding:0;width:100%;height:100%;
+    overflow:hidden;background:#000;position:fixed;inset:0;
   }
   #frame{
     position:fixed;top:0;left:0;
     width:100%;height:100%;
-    border:0;margin:0;padding:0;display:block;
-    background:#000;
+    border:0;display:block;background:#000;
   }
-  ::-webkit-scrollbar{width:0!important;height:0!important;display:none!important}
-  html{scrollbar-width:none!important;-ms-overflow-style:none!important}
+  ::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
+  html{scrollbar-width:none!important}
 </style>
 </head>
 <body>
-
 <iframe
   id="frame"
-  src="/proxy/"
-  title="app"
+  src="https://SEU-WORKER.seu-user.workers.dev/store/apps?hl=pt_BR"
   scrolling="no"
   frameborder="0"
-  marginwidth="0"
-  marginheight="0"
   allow="clipboard-write;encrypted-media;fullscreen;autoplay"
-  referrerpolicy="no-referrer-when-downgrade"
   allowfullscreen
-  sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-pointer-lock allow-presentation"></iframe>
+  sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-pointer-lock allow-presentation">
+</iframe>
 
 <script>
 (function(){
-  var RELOAD_MS = 0;   // 0 = desativar. Ex.: 60000 para recarregar a cada 60s
-  var PROXY_SRC = "/proxy/";
-  var frame = document.getElementById("frame");
-
-  function load(){
-    try { frame.src = PROXY_SRC; } catch(e){}
-  }
-
-  if (RELOAD_MS > 0) setInterval(load, RELOAD_MS);
-
-  // Se o iframe for removido do DOM → volta
-  new MutationObserver(function(){
-    if (!document.getElementById("frame")) {
-      document.body.appendChild(frame);
-      load();
-    }
-  }).observe(document.body, { childList: true });
-
-  // Se o src for trocado → restaura
-  new MutationObserver(function(){
-    if (frame.src.indexOf(PROXY_SRC) === -1) load();
-  }).observe(frame, { attributes: true, attributeFilter: ["src"] });
-
-  frame.addEventListener("error", load);
-
+  var src = document.getElementById("frame").src;
+  var f   = document.getElementById("frame");
   function fit(){
-    var vv = window.visualViewport;
-    frame.style.width  = (vv ? vv.width  : window.innerWidth ) + "px";
-    frame.style.height = (vv ? vv.height : window.innerHeight) + "px";
+    var v = window.visualViewport;
+    f.style.width  = (v ? v.width  : innerWidth ) + "px";
+    f.style.height = (v ? v.height : innerHeight) + "px";
   }
   fit();
   addEventListener("resize", fit);
@@ -79,6 +46,10 @@
     visualViewport.addEventListener("resize", fit);
     visualViewport.addEventListener("scroll", fit);
   }
+  // Se o src for trocado por algum script, restaura
+  new MutationObserver(function(){
+    if (f.src !== src) f.src = src;
+  }).observe(f, { attributes: true, attributeFilter: ["src"] });
 })();
 </script>
 </body>
