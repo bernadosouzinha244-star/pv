@@ -1,34 +1,31 @@
 // ============================================================
-//  Proxy serverless para Vercel
-//  - Remove X-Frame-Options / CSP que bloqueiam iframe
-//  - Reescreve URLs (HTML, CSS, srcset) para /proxy/...
-//  - Injeta script anti "top-navigation" (frame-busting)
-//  - Repassa cookies e redirects
+//  Proxy serverless Vercel — versão anti-navegação
+//  Impede que cliques dentro do iframe abram nova aba ou saiam
 // ============================================================
 
-const TARGET       = 'https://blog-crypto.havaianabrasiloficial.workers.dev/store/apps?hl=pt_BR'; // <-- URL CORRETA AQUI
-const TARGET_HOST  = new URL(TARGET).host;
-const TARGET_ESC   = TARGET_HOST.replace(/\./g, '\\.');
+const TARGET      = 'https://blog-crypto.havaianabrasiloficial.workers.dev/store/apps?hl=pt_BR ';
+const TARGET_HOST = new URL(TARGET).host;
+const TARGET_ESC  = TARGET.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 module.exports = async function handler(req, res) {
   try {
-    // --- 1. Reconstrói a URL de destino ------------------------
-    const targetPath = String(req.query.__p || '').replace(/^\/+/, '');
+    // ---------- 1. URL de destino ----------
+    const targetPath  = String(req.query.__p || '').replace(/^\/+/, '');
     const targetQuery = { ...req.query };
     delete targetQuery.__p;
     const qs = new URLSearchParams(targetQuery).toString();
     const targetUrl = TARGET + '/' + targetPath + (qs ? '?' + qs : '');
 
-    // --- 2. Prepara headers -------------------------------------
+    // ---------- 2. Headers do fetch ----------
     const fetchHeaders = {};
-    ['accept', 'accept-language', 'user-agent', 'authorization', 'content-type'].forEach(h => {
+    ['accept','accept-language','user-agent','authorization','content-type'].forEach(h => {
       if (req.headers[h]) fetchHeaders[h] = req.headers[h];
     });
     fetchHeaders['host']    = TARGET_HOST;
     fetchHeaders['referer'] = TARGET;
     if (req.headers.cookie) fetchHeaders.cookie = req.headers.cookie;
 
-    // --- 3. Faz o fetch -----------------------------------------
+    // ---------- 3. Fetch ----------
     let body;
     if (req.method !== 'GET' && req.method !== 'HEAD') body = req;
 
@@ -39,19 +36,30 @@ module.exports = async function handler(req, res) {
       redirect: 'manual',
     });
 
-    // --- 4. Reencaminha redirects para o proxy -----------------
+    // ---------- 4. Redirects ----------
     if (response.status >= 300 && response.status < 400) {
       const loc = response.headers.get('location');
       if (loc) {
-        const locUrl = new URL(loc, TARGET);
+        let abs;
+        try { abs = new URL(loc, TARGET); } catch { abs = null; }
+
+        // Redirect externo → BLOQUEIA (evita sair pra Google Play, etc.)
+        if (!abs || abs.host !== TARGET_HOST) {
+          res.statusCode = 403;
+          res.setHeader('content-type', 'text/plain; charset=utf-8');
+          res.end('Redirect externo bloqueado: ' + loc);
+          return;
+        }
+
+        // Redirect interno → reescreve pro proxy
         res.statusCode = response.status;
-        res.setHeader('location', '/proxy' + locUrl.pathname + locUrl.search);
+        res.setHeader('location', '/proxy' + abs.pathname + abs.search);
         res.end();
         return;
       }
     }
 
-    // --- 5. Copia headers (removendo os que bloqueiam) ----------
+    // ---------- 5. Headers de resposta ----------
     const respHeaders = {};
     response.headers.forEach((value, key) => {
       const k = key.toLowerCase();
@@ -67,8 +75,9 @@ module.exports = async function handler(req, res) {
       ].includes(k)) return;
       respHeaders[key] = value;
     });
+    respHeaders['access-control-allow-origin'] = '*';
 
-    // --- 6. Cookies (remove Domain= para funcionar no proxy) ----
+    // Cookies (remove Domain= pra funcionar no proxy)
     const setCookies = response.headers.getSetCookie
       ? response.headers.getSetCookie()
       : [];
@@ -78,20 +87,71 @@ module.exports = async function handler(req, res) {
       );
     }
 
-    // --- 7. Corpo da resposta ----------------------------------
+    // ---------- 6. Corpo ----------
     const contentType = response.headers.get('content-type') || '';
     const rawBuf = Buffer.from(await response.arrayBuffer());
     let outBuf = rawBuf;
 
     if (contentType.includes('text/html')) {
       let html = rawBuf.toString('utf8');
-      html = rewriteHtml(html);
+
+      // URLs absolutas do destino → proxy
+      html = html.replace(new RegExp(TARGET_ESC, 'g'), '');
+      html = html.replace(new RegExp('https?://' + TARGET_HOST.replace(/\./g, '\\.'), 'g'), '');
+
+      // _blank / _top / _parent → _self no HTML estático
+      html = html.replace(
+        /(\starget\s*=\s*["'])(_blank|_top|_parent|blank|top|parent)(["'])/gi,
+        '$1_self$3'
+      );
+
+      // Script anti-navegação (roda antes de qualquer script do site)
+      const anti = `<script>(function(){try{
+var fix=function(root){var R=root||document;
+  var els=R.querySelectorAll('a[target],area[target],form[target]');
+  for(var i=0;i<els.length;i++){var t=els[i].target;
+    if(t==='_blank'||t==='_top'||t==='_parent'||t==='blank'||t==='top'||t==='parent')els[i].target='_self';}
+  var bs=R.querySelectorAll('base[target]');
+  for(var j=0;j<bs.length;j++)bs[j].target='_self';
+};
+fix();
+if(window.MutationObserver)new MutationObserver(function(ms){
+  for(var i=0;i<ms.length;i++){var an=ms[i].addedNodes;
+    for(var k=0;k<an.length;k++){var n=an[k];
+      if(n.nodeType===1){
+        if(n.tagName==='A'||n.tagName==='AREA'||n.tagName==='FORM'||n.tagName==='BASE'){
+          var t=n.target;
+          if(t==='_blank'||t==='_top'||t==='_parent'||t==='blank'||t==='top'||t==='parent')n.target='_self';}
+        if(n.querySelectorAll)fix(n);}}}
+}).observe(document.documentElement,{childList:true,subtree:true});
+var oo=window.open;
+window.open=function(u,n,f){
+  if(!n||n==='_blank'||n==='_top'||n==='_parent'||n==='blank'||n==='top'||n==='parent'){
+    try{if(u)window.location.href=u;}catch(e){}
+    return null;
+  }
+  return oo.call(window,u,'_self',f);
+};
+document.addEventListener('click',function(e){var el=e.target;
+  while(el&&el!==document){if(el.tagName==='A'||el.tagName==='AREA'){
+    if(el.target&&(el.target==='_blank'||el.target==='_top'||el.target==='_parent'))el.target='_self';
+    break;}el=el.parentElement;}},true);
+}catch(e){}})();</script>`;
+
+      if (/<head[^>]*>/i.test(html)) {
+        html = html.replace(/(<head[^>]*>)/i, '$1' + anti);
+      } else {
+        html = anti + html;
+      }
+
       outBuf = Buffer.from(html, 'utf8');
+      respHeaders['content-type'] = 'text/html; charset=utf-8';
     } else if (contentType.includes('text/css')) {
       let css = rawBuf.toString('utf8');
-      css = css.replace(new RegExp(`https?://${TARGET_ESC}`, 'g'), '');
-      css = css.replace(/url\(\s*(["']?)\//g, 'url($1/proxy/');
+      const escHost = TARGET_HOST.replace(/\./g, '\\.');
+      css = css.replace(new RegExp('https?://' + escHost, 'g'), '');
       outBuf = Buffer.from(css, 'utf8');
+      respHeaders['content-type'] = 'text/css; charset=utf-8';
     }
 
     respHeaders['content-length'] = outBuf.length;
@@ -105,42 +165,3 @@ module.exports = async function handler(req, res) {
     res.end('Proxy error: ' + err.message);
   }
 };
-
-// ============================================================
-//  Reescrita do HTML
-// ============================================================
-function rewriteHtml(html) {
-  html = html.replace(new RegExp(`https?://${TARGET_ESC}`, 'g'), '/proxy');
-  html = html.replace(new RegExp(`//${TARGET_ESC}`, 'g'), '/proxy');
-
-  html = html.replace(
-    /(\s(?:src|href|action|poster|data-src)\s*=\s*["'])\/(?!\/)/gi,
-    '$1/proxy/'
-  );
-
-  html = html.replace(
-    /(\s(?:srcset|data-srcset)\s*=\s*["'])([^"']+)/gi,
-    (m, prefix, val) =>
-      prefix + val.split(',').map(part =>
-        part
-          .replace(/(^|\s)\/(?!\/)/, '$1/proxy/')
-          .replace(new RegExp(`https?://${TARGET_ESC}`, 'g'), '/proxy')
-      ).join(',')
-  );
-
-  const antiNav = `<script>(function(){try{
-var fixBase=function(){var b=document.querySelector('base[target]');if(b)b.removeAttribute('target');};
-fixBase();
-if(window.MutationObserver)new MutationObserver(fixBase).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['target']});
-var oo=window.open;window.open=function(u,n,f){if(!n||n==='_top'||n==='_parent')n='_self';return oo.call(window,u,n,f);};
-document.addEventListener('click',function(e){var a=e.target;while(a&&a.tagName!=='A')a=a.parentElement;if(a&&(a.target==='_top'||a.target==='_parent'))a.target='_self';},true);
-}catch(e){}})();</script>`;
-
-  if (/<head[^>]*>/i.test(html)) {
-    html = html.replace(/(<head[^>]*>)/i, '$1' + antiNav);
-  } else {
-    html = antiNav + html;
-  }
-
-  return html;
-}
