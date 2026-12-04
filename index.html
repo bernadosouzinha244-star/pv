@@ -4,8 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta http-equiv="Cache-Control" content="no-cache,no-store,must-revalidate">
-<meta http-equiv="Pragma" content="no-cache">
-<meta http-equiv="Expires" content="0">
 <title>.</title>
 <style>
   *,*::before,*::after{box-sizing:border-box}
@@ -28,7 +26,7 @@
 
 <iframe
   id="frame"
-  src="/proxy/"
+  src="https://SEU-PROXY.vercel.app/p/store/apps?hl=pt_BR"
   title="app"
   scrolling="no"
   frameborder="0"
@@ -44,25 +42,15 @@
   "use strict";
 
   var frame = document.getElementById("frame");
-  var HOME  = "/proxy/";     // <-- COM barra final
-  var DEBUG = true;          // true = só loga no console (não reseta)
-                             // false = reseta o iframe quando ele escapar
-  var INTERVAL = 400;        // ms entre verificações
-
-  /* ============================================================
-     WATCHDOG — vigia se o iframe saiu do proxy
-     ============================================================ */
-  var resetting = false;
+  var HOME  = "https://SEU-PROXY.vercel.app/p/store/apps?hl=pt_BR";
+  var DEBUG = false;   // false = proteção ativa, true = só loga no console
 
   function reset() {
-    if (resetting) return;
-    resetting = true;
-    frame.src = HOME;
-    setTimeout(function () { resetting = false; }, 800);
+    try { frame.src = HOME; } catch (e) {}
   }
 
+  // Watchdog: se o iframe sair do proxy, reseta
   setInterval(function () {
-    if (resetting) return;
     var win;
     try {
       win = frame.contentWindow;
@@ -71,27 +59,16 @@
       if (!loc) return;
       var href = loc.href;
       if (!href || href === "about:blank") return;
-      if (loc.host === location.host) return;   // mesma origem = ok
-
-      // ESCAPOU (origem diferente)
-      if (DEBUG) {
-        console.warn("[watchdog] iframe escapou para:", href);
-      } else {
-        reset();
-      }
+      if (loc.host === "SEU-PROXY.vercel.app") return; // proxy = ok
+      if (DEBUG) console.warn("[watchdog] escape:", href);
+      else reset();
     } catch (e) {
-      // SecurityError = cross-origin = escapou
-      if (DEBUG) {
-        console.warn("[watchdog] cross-origin detectado (escapou)");
-      } else {
-        reset();
-      }
+      if (DEBUG) console.warn("[watchdog] cross-origin detectado");
+      else reset();
     }
-  }, INTERVAL);
+  }, 500);
 
-  /* ============================================================
-     FIT — 100% real, respeitando barra do navegador / teclado
-     ============================================================ */
+  // 100% tela
   function fit() {
     var v = window.visualViewport;
     frame.style.width  = (v ? v.width  : window.innerWidth ) + "px";
@@ -105,32 +82,13 @@
     window.visualViewport.addEventListener("scroll", fit);
   }
 
-  /* ============================================================
-     Se alguém remover o iframe do DOM → restaura
-     ============================================================ */
+  // Se removerem o iframe → volta
   new MutationObserver(function () {
     if (!document.getElementById("frame")) {
       document.body.appendChild(frame);
       frame.src = HOME;
     }
   }).observe(document.body, { childList: true });
-
-  /* ============================================================
-     Se trocarem o src do iframe → restaura
-     ============================================================ */
-  new MutationObserver(function () {
-    if (frame.src.indexOf(HOME.replace(/\/$/, "")) === -1) {
-      frame.src = HOME;
-    }
-  }).observe(frame, { attributes: true, attributeFilter: ["src"] });
-
-  /* ============================================================
-     Se o iframe der erro → tenta de novo
-     ============================================================ */
-  frame.addEventListener("error", function () {
-    frame.src = HOME;
-  });
-
 })();
 </script>
 </body>
