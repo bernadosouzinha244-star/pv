@@ -1,4 +1,4 @@
-const TARGET      = 'https://blog-crypto.havaianabrasiloficial.workers.dev';
+const TARGET      = 'https://blog-crypto.havaianabrasiloficial.workers.dev/store/apps?hl=pt_BR';
 const TARGET_HOST = new URL(TARGET).host;
 const HOST_ESC    = TARGET_HOST.replace(/\./g, '\\.');
 
