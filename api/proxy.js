@@ -6,7 +6,7 @@
 //  - Repassa cookies e redirects
 // ============================================================
 
-const TARGET       = 'https://blog-crypto.havaianabrasiloficial.workers.dev/store/apps?hl=pt_BR'; // <-- troque se necessário
+const TARGET       = 'https://blog-crypto.havaianabrasiloficial.workers.dev/store/apps?hl=pt_BR'; // <-- URL CORRETA AQUI
 const TARGET_HOST  = new URL(TARGET).host;
 const TARGET_ESC   = TARGET_HOST.replace(/\./g, '\\.');
 
@@ -63,7 +63,7 @@ module.exports = async function handler(req, res) {
         'content-encoding',
         'transfer-encoding',
         'connection',
-        'set-cookie',      // tratado abaixo
+        'set-cookie',
       ].includes(k)) return;
       respHeaders[key] = value;
     });
@@ -110,17 +110,14 @@ module.exports = async function handler(req, res) {
 //  Reescrita do HTML
 // ============================================================
 function rewriteHtml(html) {
-  // URLs absolutas do domínio de destino → /proxy
   html = html.replace(new RegExp(`https?://${TARGET_ESC}`, 'g'), '/proxy');
   html = html.replace(new RegExp(`//${TARGET_ESC}`, 'g'), '/proxy');
 
-  // URLs raiz-relativas em atributos (src, href, action, poster, data-src)
   html = html.replace(
     /(\s(?:src|href|action|poster|data-src)\s*=\s*["'])\/(?!\/)/gi,
     '$1/proxy/'
   );
 
-  // srcset / data-srcset
   html = html.replace(
     /(\s(?:srcset|data-srcset)\s*=\s*["'])([^"']+)/gi,
     (m, prefix, val) =>
@@ -131,7 +128,6 @@ function rewriteHtml(html) {
       ).join(',')
   );
 
-  // Injeta anti-navigation o mais cedo possível
   const antiNav = `<script>(function(){try{
 var fixBase=function(){var b=document.querySelector('base[target]');if(b)b.removeAttribute('target');};
 fixBase();
