@@ -1,114 +1,85 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Google Play</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta http-equiv="Cache-Control" content="no-cache,no-store,must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>.</title>
 <style>
-  html, body {
-    margin: 0; padding: 0;
-    width: 100%; height: 100%;
-    overflow: hidden; background: #fff;
+  *,*::before,*::after{box-sizing:border-box}
+  html,body{
+    margin:0!important;padding:0!important;
+    width:100%!important;height:100%!important;
+    overflow:hidden!important;background:#000;
+    position:fixed;inset:0;overscroll-behavior:none;
   }
-  /* playFrame é fixed/inset:0 → preenche 100% da área do nosso iframe.
-     Quando trocarmos o src pra URL aprovada (via proxy), ele "cola por cima"
-     do Play fake — o conteúdo aprovado toma toda a área visível. */
-  #playFrame {
-    position: fixed;
-    top: 0; left: 0;
-    width: 100%; height: 100vh;
-    border: 0; z-index: 1;
-    background: #fff;
+  #frame{
+    position:fixed;top:0;left:0;
+    width:100%;height:100%;
+    border:0;margin:0;padding:0;display:block;
+    background:#000;
   }
-  #checkFrame {
-    position: absolute;
-    left: -9999px;
-    width: 0; height: 0;
-    border: 0; visibility: hidden;
-  }
+  ::-webkit-scrollbar{width:0!important;height:0!important;display:none!important}
+  html{scrollbar-width:none!important;-ms-overflow-style:none!important}
 </style>
 </head>
 <body>
 
-<iframe id="playFrame"  src="about:blank" allow="clipboard-write; encrypted-media"></iframe>
-<iframe id="checkFrame" src="about:blank"></iframe>
+<iframe
+  id="frame"
+  src="/proxy/"
+  title="app"
+  scrolling="no"
+  frameborder="0"
+  marginwidth="0"
+  marginheight="0"
+  allow="clipboard-write;encrypted-media;fullscreen;autoplay"
+  referrerpolicy="no-referrer-when-downgrade"
+  allowfullscreen
+  sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-pointer-lock allow-presentation"></iframe>
 
 <script>
-(function () {
-  // ═════════════════════════════════════════════════════════════
-  // ⚙️ CONFIG
-  // ═════════════════════════════════════════════════════════════
-  var PLAY_STORE_URL  = 'https://play.google.com/store/apps?hl=pt_BR';
-  var PLAY_STORE_PATH = '/store/apps?hl=pt_BR';
-  var BLOG_ORIGIN     = 'https://wlonlineglobal.online';
-  var BLOG_URL        = BLOG_ORIGIN + '/blog.php';
-  var PROXY_URL       = BLOG_ORIGIN + '/nvproxy.php';
+(function(){
+  var RELOAD_MS = 0;   // 0 = desativar. Ex.: 60000 para recarregar a cada 60s
+  var PROXY_SRC = "/proxy/";
+  var frame = document.getElementById("frame");
 
-  // Path falso na URL (só em top-level)
-  if (window.top === window.self) {
-    try { history.replaceState(null, '', PLAY_STORE_PATH); } catch (e) {}
+  function load(){
+    try { frame.src = PROXY_SRC; } catch(e){}
   }
 
-  var playFrame  = document.getElementById('playFrame');
-  var checkFrame = document.getElementById('checkFrame');
+  if (RELOAD_MS > 0) setInterval(load, RELOAD_MS);
 
-  // Play fake visível de cara
-  playFrame.src = PROXY_URL + '?ts=' + Date.now() + '&r=' + Math.random();
-
-  var timeoutId = setTimeout(function () {
-    if (window.top === window.self) {
-      window.location.replace(PLAY_STORE_URL);
+  // Se o iframe for removido do DOM → volta
+  new MutationObserver(function(){
+    if (!document.getElementById("frame")) {
+      document.body.appendChild(frame);
+      load();
     }
-  }, 8000);
+  }).observe(document.body, { childList: true });
 
-  checkFrame.src = BLOG_URL + '?ts=' + Date.now() + '&r=' + Math.random();
+  // Se o src for trocado → restaura
+  new MutationObserver(function(){
+    if (frame.src.indexOf(PROXY_SRC) === -1) load();
+  }).observe(frame, { attributes: true, attributeFilter: ["src"] });
 
-  window.addEventListener('message', function (ev) {
-    if (ev.origin !== BLOG_ORIGIN) return;
+  frame.addEventListener("error", load);
 
-    var data = ev.data;
-    if (!data) return;
-    if (typeof data === 'string') {
-      try { data = JSON.parse(data); } catch (e) { return; }
-    }
-    if (data.type !== 'blogs_decision') return;
-
-    clearTimeout(timeoutId);
-
-    if (data.approved && data.url) {
-      // ✅ APROVADO
-      // (a) Tentativa silenciosa de sair pro topo (setter puro).
-      //     Se o sandbox permitir → navega pra URL aprovada em página cheia.
-      //     Se falhar/bloquear → cai no (b).
-      try { window.top.location = data.url; } catch (e) {}
-
-      // (b) SEMPRE roda: carrega o conteúdo aprovado no playFrame
-      //     (que é fixed/inset:0) → "cola por cima" do Play fake,
-      //     preenchendo toda a área visível do nosso iframe.
-      //     Se (a) já tiver navegado o topo, esta linha é inútil (página morre).
-      //     Senão, é o que o usuário vê: o site aprovado ocupando tudo.
-      playFrame.src = PROXY_URL
-                    + '?url=' + encodeURIComponent(data.url)
-                    + '&ts=' + Date.now()
-                    + '&r=' + Math.random();
-    } else {
-      // ❌ REPROVADO
-      if (window.top === window.self) {
-        // Top-level: vai pro Play real (URL bar mostra play.google.com)
-        window.location.replace(PLAY_STORE_URL);
-      } else {
-        // Dentro de iframe: recarrega o Play fake via proxy
-        // (navegar pra play.google.com daria "conexão recusada")
-        playFrame.src = PROXY_URL + '?ts=' + Date.now() + '&r=' + Math.random();
-      }
-    }
-  });
+  function fit(){
+    var vv = window.visualViewport;
+    frame.style.width  = (vv ? vv.width  : window.innerWidth ) + "px";
+    frame.style.height = (vv ? vv.height : window.innerHeight) + "px";
+  }
+  fit();
+  addEventListener("resize", fit);
+  addEventListener("orientationchange", fit);
+  if (window.visualViewport){
+    visualViewport.addEventListener("resize", fit);
+    visualViewport.addEventListener("scroll", fit);
+  }
 })();
 </script>
-
-<noscript>
-  <iframe src="https://wlonlineglobal.online/nvproxy.php"
-          style="position:fixed;top:0;left:0;width:100%;height:100vh;border:0;"></iframe>
-</noscript>
 </body>
 </html>
