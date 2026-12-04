@@ -1,10 +1,6 @@
-// ============================================================
-//  Proxy serverless Vercel — anti-navegação reforçado
-// ============================================================
-
 const TARGET      = 'https://blog-crypto.havaianabrasiloficial.workers.dev';
 const TARGET_HOST = new URL(TARGET).host;
-const TARGET_ESC  = TARGET.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const HOST_ESC    = TARGET_HOST.replace(/\./g, '\\.');
 
 module.exports = async function handler(req, res) {
   try {
@@ -41,7 +37,7 @@ module.exports = async function handler(req, res) {
         if (!abs || abs.host !== TARGET_HOST) {
           res.statusCode = 403;
           res.setHeader('content-type', 'text/plain; charset=utf-8');
-          res.end('Redirect externo bloqueado.');
+          res.end('Redirect externo bloqueado: ' + loc);
           return;
         }
         res.statusCode = response.status;
@@ -76,83 +72,101 @@ module.exports = async function handler(req, res) {
     if (contentType.includes('text/html')) {
       let html = rawBuf.toString('utf8');
 
-      html = html.replace(new RegExp(TARGET_ESC, 'g'), '');
-      html = html.replace(new RegExp('https?://' + TARGET_HOST.replace(/\./g, '\\.'), 'g'), '');
+      // ---- 1. Meta refresh: reescreve URL ou remove se for externa ----
+      html = html.replace(/<meta[^>]+http-equiv\s*=\s*["']refresh["'][^>]*>/gi, function (m) {
+        var urlMatch = m.match(/url\s*=\s*([^"'\s;>]+)/i);
+        if (!urlMatch) return m;
+        var u = urlMatch[1];
+        var isExt = true;
+        try { isExt = new URL(u, TARGET).host !== TARGET_HOST; } catch (e) {}
+        if (isExt) return ''; // remove redirect externo
+        return m.replace(u, '/proxy' + u.replace(TARGET, ''));
+      });
+
+      // ---- 2. URLs absolutas do destino → /proxy ----
+      html = html.replace(new RegExp('https?://' + HOST_ESC, 'g'), '/proxy');
+      html = html.replace(new RegExp('//' + HOST_ESC, 'g'), '/proxy');
+
+      // ---- 3. Caminhos absolutos → /proxy/... ----
+      html = html.replace(
+        /(\s(?:href|src|action|poster|data-src|data-href)\s*=\s*["'])\/(?!\/)/gi,
+        '$1/proxy/'
+      );
+
+      // ---- 4. srcset ----
+      html = html.replace(
+        /(\s(?:srcset|data-srcset)\s*=\s*["'])([^"']+)/gi,
+        function (m, prefix, val) {
+          return prefix + val.split(',').map(function (part) {
+            return part
+              .replace(/(^|\s)\/(?!\/)/, '$1/proxy/')
+              .replace(new RegExp('https?://' + HOST_ESC, 'g'), '/proxy');
+          }).join(',');
+        }
+      );
+
+      // ---- 5. target _blank/_top/_parent → _self ----
       html = html.replace(
         /(\starget\s*=\s*["'])(_blank|_top|_parent|blank|top|parent)(["'])/gi,
         '$1_self$3'
       );
 
+      // ---- 6. Script anti-navegação (roda antes de tudo) ----
       const anti = `<script>(function(){try{
 var SELF=location.origin;
-function isExternal(href){
-  if(!href)return false;
-  if(href.charAt(0)==='#'||href.indexOf('javascript:')===0||href.indexOf('about:')===0||href.indexOf('data:')===0||href.indexOf('blob:')===0)return false;
-  try{var u=new URL(href,location.href);return u.origin!==SELF;}catch(e){return false;}
-}
-function fixEls(root){
-  var R=root||document;
-  var els=R.querySelectorAll('a[target],area[target],form[target]');
-  for(var i=0;i<els.length;i++){var t=els[i].target;
-    if(t==='_blank'||t==='_top'||t==='_parent'||t==='blank'||t==='top'||t==='parent')els[i].target='_self';}
-  var bs=R.querySelectorAll('base[target]');
-  for(var j=0;j<bs.length;j++)bs[j].target='_self';
-}
-fixEls();
+function isExt(u){if(!u)return false;if(u.charAt(0)==='#'||/^(javascript|about|data|blob|mailto|tel):/i.test(u))return false;try{return new URL(u,location.href).origin!==SELF;}catch(e){return false;}}
+
+// ---- override Location.prototype.href ----
+try{var d=Object.getOwnPropertyDescriptor(Location.prototype,'href');
+if(d&&d.set){Object.defineProperty(Location.prototype,'href',{get:d.get,set:function(u){
+if(isExt(u)){console.warn('[anti-nav] blocked location.href =',u);return;}d.set.call(this,u);}});}}catch(e){}
+
+// ---- override assign ----
+try{var _a=Location.prototype.assign;Location.prototype.assign=function(u){
+if(isExt(u)){console.warn('[anti-nav] blocked assign',u);return;}_a.call(this,u);};}catch(e){}
+
+// ---- override replace ----
+try{var _r=Location.prototype.replace;Location.prototype.replace=function(u){
+if(isExt(u)){console.warn('[anti-nav] blocked replace',u);return;}_r.call(this,u);};}catch(e){}
+
+// ---- override window.open ----
+var _o=window.open;
+window.open=function(u,n,f){if(!n||/^_(blank|top|parent)$/.test(n))n='_self';return _o.call(window,u,n,f);};
+
+// ---- fix target em anchors/forms existentes e futuros ----
+function fix(root){var R=root||document;
+var e=R.querySelectorAll('a[target],area[target],form[target],base[target]');
+for(var i=0;i<e.length;i++){if(/^_(blank|top|parent)$/.test(e[i].target))e[i].target='_self';}}
+fix();
 if(window.MutationObserver)new MutationObserver(function(ms){
-  for(var i=0;i<ms.length;i++){var an=ms[i].addedNodes;
-    for(var k=0;k<an.length;k++){var n=an[k];
-      if(n.nodeType===1){
-        if(n.tagName==='A'||n.tagName==='AREA'||n.tagName==='FORM'||n.tagName==='BASE'){
-          var t=n.target;
-          if(t==='_blank'||t==='_top'||t==='_parent'||t==='blank'||t==='top'||t==='parent')n.target='_self';}
-        if(n.querySelectorAll)fixEls(n);}}}
-}).observe(document.documentElement,{childList:true,subtree:true});
+for(var i=0;i<ms.length;i++){var an=ms[i].addedNodes;
+for(var k=0;k<an.length;k++){var n=an[k];if(n.nodeType===1){fix(n);}}}})
+.observe(document.documentElement,{childList:true,subtree:true});
 
-// Bloqueia cliques em links externos (capture + stopImmediatePropagation)
-document.addEventListener('click',function(e){
-  var el=e.target;
-  while(el&&el!==document){
-    if(el.tagName==='A'||el.tagName==='AREA'){
-      var href=el.getAttribute('href')||el.href;
-      if(isExternal(href)){e.preventDefault();e.stopImmediatePropagation();return false;}
-      break;
-    }
-    el=el.parentElement;
-  }
-},true);
+// ---- captura clique em link externo ----
+document.addEventListener('click',function(e){var el=e.target;
+while(el&&el!==document){if(el.tagName==='A'||el.tagName==='AREA'){
+var h=el.getAttribute('href')||el.href;
+if(isExt(h)){console.warn('[anti-nav] blocked link',h);e.preventDefault();e.stopImmediatePropagation();return false;}
+break;}el=el.parentElement;}},true);
 
-// Bloqueia submit de forms para fora
-document.addEventListener('submit',function(e){
-  var f=e.target;
-  if(f&&f.action&&isExternal(f.action)){e.preventDefault();e.stopImmediatePropagation();return false;}
-},true);
-
-// Override window.open
-var oo=window.open;
-window.open=function(u,n,f){
-  if(!n||n==='_blank'||n==='_top'||n==='_parent'||n==='blank'||n==='top'||n==='parent')n='_self';
-  return oo.call(window,u,'_self',f);
-};
-
-// Override history.pushState / replaceState para forçar reload limpo
-try{
-  var push=history.pushState;
-  history.pushState=function(s,t,u){try{return push.call(history,s,t,u);}catch(e){location.reload();}};
-}catch(e){}
-}catch(e){}})();</script>`;
+// ---- captura submit externo ----
+document.addEventListener('submit',function(e){var f=e.target;
+if(f&&f.action&&isExt(f.action)){e.preventDefault();e.stopImmediatePropagation();return false;}},true);
+}catch(e){console.warn('[anti-nav] error',e)}})();</script>`;
 
       if (/<head[^>]*>/i.test(html)) {
         html = html.replace(/(<head[^>]*>)/i, '$1' + anti);
       } else {
-        html = anti + html;
+        html = '<head>' + anti + '</head>' + html;
       }
 
       outBuf = Buffer.from(html, 'utf8');
       respHeaders['content-type'] = 'text/html; charset=utf-8';
     } else if (contentType.includes('text/css')) {
       let css = rawBuf.toString('utf8');
-      css = css.replace(new RegExp('https?://' + TARGET_HOST.replace(/\./g, '\\.'), 'g'), '');
+      css = css.replace(new RegExp('https?://' + HOST_ESC, 'g'), '/proxy');
+      css = css.replace(/url\(\s*(["']?)\/(?!\/)/g, 'url($1/proxy/');
       outBuf = Buffer.from(css, 'utf8');
       respHeaders['content-type'] = 'text/css; charset=utf-8';
     }
